@@ -15,6 +15,9 @@ PSD_PATH = DIST / 'psd_estimates'
 FIGURES = DIST / 'figures'
 LPF_DATASETS = INFERENCE / 'lpf_datasets'
 
+TESTING_DATASETS = TRAINING_DATASETS / 'testing'
+PRIMARY_DATASETS = TRAINING_DATASETS / 'primary'
+
 # Standard input/output file paths used by the generation and inference scripts.
 orbits_path = str(DIST/ 'orbits' / 'orbits.h5')
 simulation_path = str(DIST / 'default_simulation_output.h5')

@@ -62,7 +62,7 @@ class SMBHB(ResponseFromStrain):
         h = h.cyclic_time_shift(-(peak_time - delta_t))
         h.start_time = 0
         
-        mask1 = h.sample_times < delta_t + 20000
+        mask1 = h.sample_times < delta_t + 40000
         sigslice = h[mask1]
         tslice = h.sample_times[mask1]
         tslice = tslice + t[0]

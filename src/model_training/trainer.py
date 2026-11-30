@@ -64,9 +64,10 @@ def split_dataset(dataset, train_frac=0.7, val_frac=0.2):
     def get_indices(group_set):
         mask = np.zeros(len(dataset), dtype=bool)
 
-        for label0, label1, sim_idx in group_set:
+        for label0, label1, label2, sim_idx in group_set:
             mask |= ((labels[:, 0] == label0) &
                 (labels[:, 1] == label1) &
+                (labels[:, 2] == label2) &
                 (sim_indices == sim_idx))
 
         return np.where(mask)[0]

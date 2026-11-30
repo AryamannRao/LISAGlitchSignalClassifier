@@ -24,23 +24,39 @@ from helpers.config import *
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from tqdm import tqdm
 
-FILE_PATH = str(TRAINING_DATASETS / 'dataset_00.h5')
+FILE_PATH = str(PRIMARY_DATASETS / 'dataset_010.h5')
+TEST = False
+WHITE = True
 
 # Image-stack dimensions and parallel processing settings.
 RESOLUTION = 128
-TIME_STEP = 5
+TIME_STEP = 5 if not TEST else 1
 CHANNELS = 4
 N_WORKERS, CHUNKSIZE = 6, 2
 BATCH_SIZE = 50
 
 def get_centering_times(metadata):
+    if TEST:
+        tcen_arr = np.zeros(TIME_STEP)
+        tcen0 = PIPE['size']*PIPE['dt']/2
+        return tcen_arr, tcen0
+
     if metadata['smbhb'] and metadata['glitch']:
         gw_tinj = metadata['smbhb']['t_inj']
         glitch_tinj = metadata['glitch']['t_inj']
         sep = np.abs((glitch_tinj - gw_tinj)/(2*3600))
         tcen_arr = np.random.uniform(-(3-sep), 3-sep, size=TIME_STEP)*3600
         tcen0 = PIPE['size']*PIPE['dt']/2
-    else:
+
+    elif metadata['smbhb']:
+        if metadata['smbhb']['t_inj'] > PIPE['size']*PIPE['dt']: # It is an inspiral
+            tcen_arr = np.random.uniform(0, 6, size=TIME_STEP)*3600
+            tcen0 = PIPE['size']*PIPE['dt'] - 3*3600
+        else: # It is a merger
+            tcen_arr = np.random.uniform(-3, 3, size=TIME_STEP)*3600
+            tcen0 = PIPE['size']*PIPE['dt']/2
+
+    elif metadata['glitch']:
         tcen_arr = np.random.uniform(-3, 3, size=TIME_STEP)*3600
         tcen0 = PIPE['size']*PIPE['dt']/2
 
@@ -48,13 +64,19 @@ def get_centering_times(metadata):
 
 def get_label(metadata):
     if metadata['smbhb'] and metadata['glitch']:
-        label = [1, 1]
-    elif metadata['smbhb'] and not metadata['glitch']:
-        label = [1, 0]
-    elif not metadata['smbhb'] and metadata['glitch']:
-        label = [0, 1]
+        label = [1, 0, 1]
+
+    elif metadata['smbhb']:
+        if metadata['smbhb']['t_inj'] > PIPE['size']*PIPE['dt']: # It is an inspiral
+            label = [0, 1, 0]
+        else: # It is a merger
+            label = [1, 0, 0]
+
+    elif metadata['glitch']:
+        label = [0, 0, 1]
+
     else:
-        label = [0, 0]
+        label = [0, 0, 0]
 
     return label
 
@@ -79,7 +101,7 @@ def run_one_sample(args):
         for channel in ['A', 'E']:
             for spec in [SPECS['q6'], SPECS['q16']]:
                 t_arr, f_arr, data = generate_qscan(tdi_dict, channel, PIPE, event, resolution=RESOLUTION,
-                                    frange=spec['frange'], trange=spec['trange'], Q=spec['Q'])
+                                    frange=spec['frange'], trange=spec['trange'], Q=spec['Q'], whiten=WHITE)
 
                 QT[:, :, j] = data
                 t_axis[:, j] = t_arr
@@ -183,8 +205,8 @@ def main():
             futures = [executor.submit(run_chunk, chunk)
                 for chunk in job_chunks]
 
-            for future in tqdm(as_completed(futures),
-                total=total_chunks,desc="Chunks completed"):
+            for future in tqdm(futures,total=total_chunks,
+                               desc="Chunks completed"):
 
                 results = future.result()
                 completed_samples += len(results)

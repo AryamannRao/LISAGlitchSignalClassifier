@@ -8,6 +8,8 @@ os.environ["OPENBLAS_NUM_THREADS"] = "1"
 import sys
 import contextlib
 import numpy as np
+np.random.seed(42)
+
 import time
 import traceback
 from pathlib import Path
@@ -48,10 +50,12 @@ with h5py.File(orbits_path, 'r') as orb:
     ORB_SIZE = orb.attrs['size']
     ORB_DT = orb.attrs['dt']
 
-N_SMBHB_MERG, N_GLITCH = 0, 0
+N_SMBHB_MERG, N_SMBHB_INSP, N_GLITCH = 0, 1, 0
 NSAMPLES = 1500
 TEST = False
-FILE_PATH = str(TRAINING_DATASETS / f'dataset_{N_SMBHB_MERG}{N_GLITCH}.h5')
+DIR = TESTING_DATASETS if TEST else PRIMARY_DATASETS
+NAME = 'testset' if TEST else 'dataset'
+FILE_PATH = str(DIR / f'{NAME}_{N_SMBHB_MERG}{N_SMBHB_INSP}{N_GLITCH}.h5')
 
  # Bounds used when sampling source masses, distances, spins, and orientations.
 LOG_MASS_MIN, LOG_MASS_MAX = 4, 7
@@ -66,6 +70,7 @@ INJ_POINTS = ['tm_12', 'tm_23', 'tm_13',
               'tm_21', 'tm_32', 'tm_31']
 
 SEP_MIN, SEP_MAX = 0, 3
+DEL_MIN, DEL_MAX = 0, 2
 
 N_WORKERS, CHUNKSIZE = 6, 2
 
@@ -132,23 +137,26 @@ def get_glitch_params(nsamples):
 
     return {'level':2*amp_array*beta_array, 'beta':beta_array, 'inj_point':inj_point_array}
 
-def get_inj_times(smbhb_mergers, glitches):
-    if len(smbhb_mergers) > 0 and len(glitches) > 0:
+def get_inj_times(smbhbs, glitches):
+    if N_SMBHB_MERG > 0 and N_GLITCH > 0:
         sep = np.random.choice([-1, 1])*np.random.uniform(SEP_MIN, SEP_MAX)
-        smbhb_mergers[0]['t_inj'] = PIPE['size']*PIPE['dt']/2 - sep * 3600
+        smbhbs[0]['t_inj'] = PIPE['size']*PIPE['dt']/2 - sep * 3600
         glitches[0]['t_inj'] = PIPE['size']*PIPE['dt']/2 + sep * 3600
 
-    elif len(smbhb_mergers) > 0:
-        smbhb_mergers[0]['t_inj'] = PIPE['size']*PIPE['dt']/2
-    elif len(glitches) > 0:
+    elif N_SMBHB_MERG > 0:
+        smbhbs[0]['t_inj'] = PIPE['size']*PIPE['dt']/2
+    elif N_SMBHB_INSP > 0:
+        delay = np.random.uniform(DEL_MIN, DEL_MAX)
+        smbhbs[0]['t_inj'] = PIPE['size']*PIPE['dt'] + delay * 3600
+    elif N_GLITCH > 0:
         glitches[0]['t_inj'] = PIPE['size']*PIPE['dt']/2
 
-    return smbhb_mergers, glitches
+    return smbhbs, glitches
 
 def create_jobs(samples, t0_array):
     jobs = []
     for i in range(NSAMPLES):
-        smbhb_mergers, glitches = [], []
+        smbhbs, glitches = [], []
         pipe = PIPE.copy()
         pipe['t0'] = t0_array[i]
 
@@ -158,7 +166,15 @@ def create_jobs(samples, t0_array):
                 smbhb_dict[key] = samples['smbhb_merger'][key][i]
             smbhb_dict['type'] = 'SMBHB'
             smbhb_dict['domain'] = 'freq'
-            smbhb_mergers.append(smbhb_dict)
+            smbhbs.append(smbhb_dict)
+
+        if 'smbhb_insp' in samples.keys():
+            smbhb_dict = {}
+            for key in samples['smbhb_insp'].keys():
+                smbhb_dict[key] = samples['smbhb_insp'][key][i]
+            smbhb_dict['type'] = 'SMBHB'
+            smbhb_dict['domain'] = 'freq'
+            smbhbs.append(smbhb_dict)
 
         if 'glitch' in samples.keys():
             glitch_dict = {}
@@ -167,9 +183,9 @@ def create_jobs(samples, t0_array):
             glitch_dict['type'] = 'IntegratedShapeletGlitch'
             glitches.append(glitch_dict)
 
-        smbhb_mergers, glitches = get_inj_times(smbhb_mergers, glitches)
+        smbhbs, glitches = get_inj_times(smbhbs, glitches)
 
-        jobs.append((smbhb_mergers, glitches, pipe))
+        jobs.append((smbhbs, glitches, pipe))
 
     return jobs
 
@@ -187,7 +203,7 @@ def run_one_sample(args):
             smbhbs, glitches, pipe,
             local_smbhb_path, local_glitch_path, orbits_path,
             local_sim_path,
-            disable_noise=pipe['keep_noises'])
+            disable_noise=pipe['keep_noises'], seed=42)
         
         tdi_dict = run_tdi(local_sim_path, pipe)
 
@@ -226,6 +242,7 @@ def main():
     start = time.time()
 
     transients = {'smbhb_merger': {'num': N_SMBHB_MERG, 'sampler': get_smbhb_params},
+                  'smbhb_insp': {'num': N_SMBHB_INSP, 'sampler': get_smbhb_params},
                   'glitch': {'num': N_GLITCH, 'sampler': get_glitch_params}}
 
     samples = {}

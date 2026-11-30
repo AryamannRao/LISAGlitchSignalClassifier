@@ -1,8 +1,35 @@
 # Build Q-transform time-frequency representations for TDI signals.
 import numpy as np
 from scipy.interpolate import interp1d, RectBivariateSpline
+from scipy.signal.windows import tukey
 from gwpy.timeseries import TimeSeries
+from helpers.config import *
 
+def whiten_with_psd(signal, channel, dt):
+    psd_data = np.load(PSD_PATH / f'psd_{channel}.npz')
+    f_psd = psd_data['f_psd']
+    psd = psd_data['psd']
+
+    window = tukey(len(signal), alpha=0.1)
+    signal = signal*window
+
+    # Fourier transform of the signal
+    freq = np.fft.rfftfreq(len(signal), d=dt)
+    signal_f = np.fft.rfft(signal) * dt
+
+    # Interpolate PSD onto the signal's frequency grid
+    psd_interp = interp1d(
+        f_psd, psd,
+        bounds_error=False,
+        fill_value=np.nan)(freq)
+
+    # Whiten in the frequency domain
+    white_f = signal_f / np.sqrt(psd_interp)
+
+    # Convert back to the time domain
+    white_signal = np.fft.irfft(white_f / dt, n=len(signal))
+
+    return white_signal
 
 def generate_ft_arr(frange, trange, Q):
     # Create Q-dependent frequency bins and their corresponding time samples.
@@ -55,7 +82,6 @@ def q_transform(times, signal, Q, frange, trange, resolution):
     QT = np.array(QT)
     # Normalize each frequency row by its median power.
     QT /= np.median(QT, axis=1, keepdims=True)
-    QT *= np.log(2)
     
     f_new = np.logspace(np.log10(np.min(f_arr)), np.log10(np.max(f_arr)), resolution, endpoint=True)
     t_new = np.linspace(np.min(t_arr[-1]), np.max(t_arr[-1]), resolution, endpoint=True)
@@ -68,10 +94,12 @@ def q_transform(times, signal, Q, frange, trange, resolution):
     return t_new, f_new, QTnew
 
 def generate_qscan(tdi_dict, channel, pipe, event, 
-                   frange, trange, Q, resolution):
+                   frange, trange, Q, resolution, whiten=True):
     # Crop a TDI channel around an event and return its Q-transform image.
 
     signal = TimeSeries(tdi_dict[channel], dt=pipe['dt'], t0=0)
+    if whiten:
+        signal = whiten_with_psd(signal, channel, dt=PIPE['dt'])
     
     time_secs = signal.times.value
     time_hrs = time_secs/3600

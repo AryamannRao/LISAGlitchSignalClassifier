@@ -23,10 +23,12 @@ from helpers.h5file_helpers import *
 from helpers.qtransform import *
 from helpers.config import *
 
+from itertools import product
+
 RESOLUTION = 128
 CHANNELS = 4
 
-def filter_by_snr(dataset_path, label, threshold=8):
+def filter_by_snr(dataset_path, label, threshold=8, prominence=0.05):
     with h5py.File(dataset_path, 'r') as f:
         # Load ALL images
         images = f['images'][:]
@@ -57,7 +59,7 @@ def filter_by_snr(dataset_path, label, threshold=8):
             times = np.linspace(np.min(t_axes[index])/3600, np.max(t_axes[index])/3600, 250)
             # Locate distinct clusters of above-threshold time-frequency pixels.
             pdf = gaussian_kde(T_opt)(times)
-            peaks, _ = find_peaks(pdf, width=1, prominence=0.05)
+            peaks, _ = find_peaks(pdf, width=1, prominence=prominence)
 
             if len(peaks) >= sum(label):
                 good_idx.append(index)
@@ -72,18 +74,33 @@ def main():
     h5file = h5py.File(training_dataset_path, 'w')
     create_imageset(h5file, RESOLUTION, CHANNELS)
 
-    for n_smbh in [0,1]:
-        for n_glitch in [0,1]:
-            dataset_path = str(TRAINING_DATASETS/f'dataset_{n_smbh}{n_glitch}.h5')
-            good_idx = filter_by_snr(dataset_path, label=[n_smbh,n_glitch], threshold=8)
+    for n_smbh, n_insp, n_glitch in product(range(2), repeat=3):
+        print(f'Started filtering dataset_{n_smbh}{n_insp}{n_glitch}')
 
-            with h5py.File(dataset_path, 'r') as src:
-                images = src['images'][good_idx]
-                labels = src['labels'][good_idx]
-                image_metadata = {key: src[f'image_metadata/{key}'][good_idx]
-                    for key in ['t_axis', 'f_axis', 'tcen', 'sim_idx', 'time_idx']}
+        start = time.time()
+        dataset_path = str(PRIMARY_DATASETS / f'dataset_{n_smbh}{n_insp}{n_glitch}.h5')
+        if not os.path.exists(dataset_path):
+            continue
 
-            append_image(h5file, images, labels, image_metadata)
+        good_idx = filter_by_snr(
+            dataset_path,
+            label=[n_smbh, n_insp, n_glitch],
+            threshold=8,
+            prominence=0.05
+        )
+
+        with h5py.File(dataset_path, 'r') as src:
+            images = src['images'][good_idx]
+            labels = src['labels'][good_idx]
+            image_metadata = {
+                key: src[f'image_metadata/{key}'][good_idx]
+                for key in ['t_axis', 'f_axis', 'tcen', 'sim_idx', 'time_idx']
+            }
+
+        append_image(h5file, images, labels, image_metadata)
+
+        end = time.time()
+        print(f'Filtering finished in {round(end - start, 2)} seconds.')
 
     h5file.close()
 

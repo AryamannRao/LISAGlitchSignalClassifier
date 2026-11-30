@@ -35,13 +35,13 @@ TIME_STEP = 25
 
 DEVICE = torch.device('mps')
 # Map the model's binary-label class values to source and result files.
-smbhb_dataset_path = str(TRAINING_DATASETS/'dataset_10.h5')
-glitch_dataset_path = str(TRAINING_DATASETS/'dataset_01.h5')
+smbhb_dataset_path = str(PRIMARY_DATASETS/'dataset_10.h5')
+glitch_dataset_path = str(PRIMARY_DATASETS/'dataset_01.h5')
 
 TRANSIENT_SIMPATHS = {1: smbhb_dataset_path, 2: glitch_dataset_path}
 TRANSIENT_RESULTPATHS = {1: smbhb_timecen_path, 2: glitch_timecen_path}
 
-RESULTS_DIR = TRAINING_RESULTS / 'run_041026_181522'
+RESULTS_DIR = TRAINING_RESULTS / 'run_251026_160153'
 DATASET_PATH = training_dataset_path
 WEIGHTS_PATH = RESULTS_DIR / 'best_model_weights.pth'
 

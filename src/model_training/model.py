@@ -41,7 +41,7 @@ class CNN(nn.Module):
         self.pool = nn.MaxPool2d(2, 2)
         self.dropout = nn.Dropout(self.drop)
         self.fc1 = nn.Linear(self.width * 8 * 8 * 8, 100)
-        self.fc2 = nn.Linear(100, 2)
+        self.fc2 = nn.Linear(100, 3)
 
     def forward(self, x):
         # Normalize per image when requested, then classify its four Q-scan channels.
