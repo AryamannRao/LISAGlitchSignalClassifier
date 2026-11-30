@@ -74,17 +74,17 @@ def main():
     h5file = h5py.File(training_dataset_path, 'w')
     create_imageset(h5file, RESOLUTION, CHANNELS)
 
-    for n_smbh, n_insp, n_glitch in product(range(2), repeat=3):
-        print(f'Started filtering dataset_{n_smbh}{n_insp}{n_glitch}')
+    for n_smbh, n_glitch in product(range(2), repeat=2):
+        print(f'Started filtering dataset_{n_smbh}{n_glitch}')
 
         start = time.time()
-        dataset_path = str(PRIMARY_DATASETS / f'dataset_{n_smbh}{n_insp}{n_glitch}.h5')
+        dataset_path = str(PRIMARY_DATASETS / f'dataset_{n_smbh}{n_glitch}.h5')
         if not os.path.exists(dataset_path):
             continue
 
         good_idx = filter_by_snr(
             dataset_path,
-            label=[n_smbh, n_insp, n_glitch],
+            label=[n_smbh, n_glitch],
             threshold=8,
             prominence=0.05
         )

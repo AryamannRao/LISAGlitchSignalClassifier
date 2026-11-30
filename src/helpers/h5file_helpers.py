@@ -72,7 +72,7 @@ def create_imageset(h5file, resolution, channels):
         compression="gzip")
 
     h5file.create_dataset(
-        'labels', shape=(0, 3), maxshape=(None, 3), dtype="int64",)
+        'labels', shape=(0, 2), maxshape=(None, 3), dtype="int64",)
 
     image_metadata = h5file.create_group('image_metadata')
 

@@ -64,19 +64,16 @@ def get_centering_times(metadata):
 
 def get_label(metadata):
     if metadata['smbhb'] and metadata['glitch']:
-        label = [1, 0, 1]
+        label = [1, 1]
 
     elif metadata['smbhb']:
-        if metadata['smbhb']['t_inj'] > PIPE['size']*PIPE['dt']: # It is an inspiral
-            label = [0, 1, 0]
-        else: # It is a merger
-            label = [1, 0, 0]
+        label = [1, 0]
 
     elif metadata['glitch']:
-        label = [0, 0, 1]
+        label = [0, 1]
 
     else:
-        label = [0, 0, 0]
+        label = [0, 0]
 
     return label
 
