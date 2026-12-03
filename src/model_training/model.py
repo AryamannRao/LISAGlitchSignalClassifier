@@ -6,7 +6,8 @@ import h5py
 import numpy as np
 
 class CNN(nn.Module):
-    def __init__(self, width=4, bn=True, normalise=False, drop=0.0):
+    def __init__(self, width=4, bn=True, target_size=2,
+                normalise=False, drop=0.0):
         # Configure a four-block convolutional classifier with two output logits.
         super(CNN, self).__init__()
         self.width = width
@@ -41,7 +42,7 @@ class CNN(nn.Module):
         self.pool = nn.MaxPool2d(2, 2)
         self.dropout = nn.Dropout(self.drop)
         self.fc1 = nn.Linear(self.width * 8 * 8 * 8, 100)
-        self.fc2 = nn.Linear(100, 3)
+        self.fc2 = nn.Linear(100, target_size)
 
     def forward(self, x):
         # Normalize per image when requested, then classify its four Q-scan channels.

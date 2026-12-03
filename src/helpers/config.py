@@ -51,6 +51,6 @@ PIPE = {'t0': orb_t0 + orb_size*orb_dt/2, 'dt': 1,'size': int(12 * 3600 / 1),
         'keep_noises': ['test-mass', 'oms']}
 SPECS = {'q16': {'trange':(-3, 3), 'frange':(1e-4, 1e-1), 'Q':16},
          'q6': {'trange':(-3, 3), 'frange':(1e-4, 1e-1), 'Q':6}}
-MODEL_PARAMS = {'width': 6, 'bn': True, 'normalise': True,
+MODEL_PARAMS = {'width': 6, 'bn': True, 'normalise': True, 'target_size': 2,
                 'drop': 0.0, 'num_epochs': 5, 'learning_rate': 0.001,
                 'batch_size': 64, 'plot_every': 33}

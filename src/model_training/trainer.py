@@ -28,6 +28,7 @@ SAVE_DIR = TRAINING_RESULTS / f'run_{datetime.now().strftime("%d%m%y_%H%M%S")}'
 WIDTH = MODEL_PARAMS['width']
 USE_BATCH_NORM = MODEL_PARAMS['bn']
 NORMALISE = MODEL_PARAMS['normalise']
+TARGET_SIZE = MODEL_PARAMS['target_size']
 BATCH_SIZE = MODEL_PARAMS['batch_size']
 LEARNING_RATE = MODEL_PARAMS['learning_rate']
 NUM_EPOCHS = MODEL_PARAMS['num_epochs']
@@ -64,11 +65,11 @@ def split_dataset(dataset, train_frac=0.7, val_frac=0.2):
     def get_indices(group_set):
         mask = np.zeros(len(dataset), dtype=bool)
 
-        for label0, label1, label2, sim_idx in group_set:
-            mask |= ((labels[:, 0] == label0) &
-                (labels[:, 1] == label1) &
-                (labels[:, 2] == label2) &
-                (sim_indices == sim_idx))
+        for group in group_set:
+            label = group[:-1]
+            sim_idx = group[-1]
+
+            mask |= (np.all(labels == label, axis=1) & (sim_indices == sim_idx))
 
         return np.where(mask)[0]
 
@@ -187,7 +188,7 @@ def plot_results(results):
          val_soft_acc, val_hard_acc, test_soft_acc, test_hard_acc = results
 
     fig, axes = plt.subplots(1, 1, figsize=(10, 8), constrained_layout=True)
-    title = f"Model used: CNN (width={WIDTH}, batch norm={USE_BATCH_NORM}, norm={NORMALISE}, drop={DROP})\n" +\
+    title = f"Model used: CNN (width={WIDTH}, batch norm={USE_BATCH_NORM}, norm={NORMALISE}, drop={DROP}, target_size={TARGET_SIZE})\n" +\
     f"Training curve (batch size={BATCH_SIZE}, learning rate={LEARNING_RATE}, num epochs={NUM_EPOCHS})\n" +\
     f"Final Valid Soft Acc: {val_soft_acc:.3f}, Final Valid Hard Acc: {val_hard_acc:.3f},\n" +\
     f"Test Soft Acc: {test_soft_acc:.3f}, Test Hard Acc: {test_hard_acc:.3f}, \n" +\
@@ -207,7 +208,8 @@ def main():
     # Set up the run, train the model, and persist weights, metrics, and plot.
     set_seed(NUMPY_SEED)
 
-    model = CNN(width=WIDTH, bn=USE_BATCH_NORM, normalise=NORMALISE, drop=DROP)
+    model = CNN(width=WIDTH, bn=USE_BATCH_NORM, target_size=TARGET_SIZE,
+                 normalise=NORMALISE, drop=DROP)
     dataset = LISADataset(DATASET_PATH)
     if not os.path.exists(SAVE_DIR):
         SAVE_DIR.mkdir(parents=True, exist_ok=True)
