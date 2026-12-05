@@ -93,19 +93,21 @@ def q_transform(times, signal, Q, frange, trange, resolution):
     
     return t_new, f_new, QTnew
 
-def generate_qscan(tdi_dict, channel, pipe, event, 
+def generate_qscan(tdi_dict, channel, tcen, 
                    frange, trange, Q, resolution, whiten=True):
     # Crop a TDI channel around an event and return its Q-transform image.
-
-    signal = TimeSeries(tdi_dict[channel], dt=pipe['dt'], t0=0)
+    t = tdi_dict['t']
+    dt = t[1]-t[0]
+    signal = TimeSeries(tdi_dict[channel], dt=dt, t0=t[0])
     if whiten:
-        signal = whiten_with_psd(signal, channel, dt=PIPE['dt'])
+        signal = whiten_with_psd(signal, channel, dt=dt)
     
     time_secs = signal.times.value
     time_hrs = time_secs/3600
     
     # Select the time window requested around the event location.
-    index = np.where((time_hrs <= event/3600 + trange[1]) & (time_hrs >= event/3600 + trange[0]))[0]
+    tcen = t[0] + tcen
+    index = np.where((time_hrs <= tcen/3600 + trange[1]) & (time_hrs >= tcen/3600 + trange[0]))[0]
     sigslice = signal[index].value
     timeslice = signal[index].times.value
     

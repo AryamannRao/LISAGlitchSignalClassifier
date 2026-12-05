@@ -91,7 +91,6 @@ def run_one_sample(args):
     image_metadatas, labels = [], []
 
     for i, tcen in enumerate(tcen_arr):
-        event = tcen0 - tcen
         QT = np.zeros((RESOLUTION, RESOLUTION, CHANNELS))
         t_axis = np.zeros((RESOLUTION, CHANNELS))
         f_axis = np.zeros((RESOLUTION, CHANNELS))
@@ -100,7 +99,7 @@ def run_one_sample(args):
         j = 0
         for channel in ['A', 'E']:
             for spec in [SPECS['q6'], SPECS['q16']]:
-                t_arr, f_arr, data = generate_qscan(tdi_dict, channel, PIPE, event, resolution=RESOLUTION,
+                t_arr, f_arr, data = generate_qscan(tdi_dict, channel, tcen0 - tcen, resolution=RESOLUTION,
                                     frange=spec['frange'], trange=spec['trange'], Q=spec['Q'], whiten=WHITE)
 
                 QT[:, :, j] = data
@@ -146,11 +145,12 @@ def create_jobs(h5file, start, batch_size):
 
     jobs = []
 
+    t = np.arange(0, PIPE['size']*PIPE['dt'], PIPE['dt'])
     for i in range(end - start):
         sim_idx = start + i
 
         A, E, T = get_AET(X_array[i],Y_array[i], Z_array[i])
-        tdi_dict = {'A': A, 'E': E, 'T': T}
+        tdi_dict = {'A': A, 'E': E, 'T': T, 't': t}
 
         metadata = {
             'smbhb': json.loads(
