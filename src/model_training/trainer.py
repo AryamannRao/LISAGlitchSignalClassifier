@@ -46,10 +46,10 @@ def set_seed(seed=42):
 def split_dataset(dataset, train_frac=0.7, val_frac=0.2):
 
     sim_indices = np.asarray(dataset.sim_indices)
-    labels = np.asarray(dataset.labels)
+    identifiers = np.asarray(dataset.identifiers)
 
     # Each (label, sim_idx) pair identifies one underlying simulation.
-    groups = np.unique(np.column_stack((labels, sim_indices)),axis=0)
+    groups = np.unique(np.column_stack((identifiers, sim_indices)),axis=0)
 
     rng = np.random.default_rng(42)
     rng.shuffle(groups)
@@ -66,10 +66,10 @@ def split_dataset(dataset, train_frac=0.7, val_frac=0.2):
         mask = np.zeros(len(dataset), dtype=bool)
 
         for group in group_set:
-            label = group[:-1]
+            identifier = group[:-1]
             sim_idx = group[-1]
 
-            mask |= (np.all(labels == label, axis=1) & (sim_indices == sim_idx))
+            mask |= ((identifiers == identifier) & (sim_indices == sim_idx))
 
         return np.where(mask)[0]
 
@@ -83,27 +83,11 @@ def split_dataset(dataset, train_frac=0.7, val_frac=0.2):
 
     return train_dataset, val_dataset, test_dataset
 
-def accuracy(model, loader, threshold=0.5):
-    # Compute per-label (soft) and all-labels-correct (hard) accuracy.
-    model.eval()
-    
-    soft_correct, hard_correct, soft_total, hard_total = 0, 0, 0, 0
-    with torch.no_grad():
-        for batch in loader:
-            images, labels = batch[0].to(DEVICE), batch[1].to(DEVICE)
-            
-            outputs = model(images)
-            predicted = (torch.sigmoid(outputs) > threshold).float()
-            soft_correct += (predicted == labels).sum().item()
-            hard_correct += ((predicted == labels).all(dim=1)).sum().item()
-            soft_total += labels.numel()
-            hard_total += labels.size(0)
-    
-    soft_acc = soft_correct/soft_total
-    hard_acc = hard_correct/hard_total
-    return soft_acc, hard_acc
+def weighted_mse(outputs, labels, lamb=5.0):
+    weights = 1.0 + lamb * labels
+    return (weights * (outputs - labels)**2).mean()
 
-def compute_loss(model, loader, criterion):
+def compute_loss(model, loader):
     # Evaluate the mean loss across a validation or test data loader.
     model.eval()
     loss = 0.0
@@ -112,27 +96,20 @@ def compute_loss(model, loader, criterion):
         for batch in loader:
             images, labels = batch[0].to(DEVICE), batch[1].to(DEVICE)
             outputs = model(images)
-            loss += float(criterion(outputs, labels))
-            count += 1
+            loss += weighted_mse(outputs, labels).item() * len(images)
+            count += len(images)
     loss /= count
     return loss
 
-def train_model(model, train_data, val_data, test_data,
+def train_model(model, train_data, val_data,
                 learning_rate=0.005, batch_size=10,
                 num_epochs=10, plot_every=10):
     # Train the CNN, checkpoint the lowest-loss batch, and evaluate final accuracy.
     model = model.to(DEVICE)
     train_loader = DataLoader(train_data, batch_size=batch_size, shuffle=True)
-    
-    #subset_size = 500
-    #rng = np.random.default_rng(DATASET_SEED)
-    #indices = rng.choice(len(val_data), subset_size, replace=False)
-
-    #val_subset = Subset(val_data, indices)
     val_loader = DataLoader(val_data, batch_size=batch_size)
     
     # Use independent binary targets for GW and glitch presence.
-    criterion = torch.nn.BCEWithLogitsLoss()
     optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate, weight_decay=1e-4)
 
     iters, train_loss, valid_loss = [], [], []
@@ -144,23 +121,23 @@ def train_model(model, train_data, val_data, test_data,
         model.train()
         for batch in train_loader:
             images, labels = batch[0].to(DEVICE), batch[1].to(DEVICE)
+            optimizer.zero_grad()
 
             z = model(images)
-            loss = criterion(z, labels)
+            loss = weighted_mse(z, labels)
 
             loss.backward()
             optimizer.step()
-            optimizer.zero_grad()
 
             if float(loss.detach()) < best_loss:
-                    best_loss = float(loss.detach())
-                    torch.save(model.state_dict(), SAVE_DIR / 'best_model_weights.pth')
-                    print(f'Best model weights saved at iteration {iter_count} and loss = {float(loss.detach()):.3f}')
+                best_loss = float(loss.detach())
+                torch.save(model.state_dict(), SAVE_DIR / 'best_model_weights.pth')
+                print(f'Best model weights saved at iteration {iter_count} and loss = {float(loss.detach()):.3f}')
 
             if iter_count % plot_every == 0:
                 iters.append(iter_count)
                 train_loss.append(float(loss.detach()))
-                valid_loss.append(compute_loss(model, val_loader, criterion))
+                valid_loss.append(compute_loss(model, val_loader))
                 model.train()
                 
                 end = time.time()
@@ -172,26 +149,15 @@ def train_model(model, train_data, val_data, test_data,
     iters.append(iter_count)
     train_loss.append(float(loss.detach()))
 
-    print('Computing accuracies:')
-    val_loader = DataLoader(val_data, batch_size=batch_size)
-    val_soft_acc, val_hard_acc = accuracy(model, val_loader)
-
-    test_loader = DataLoader(test_data, batch_size=batch_size)
-    test_soft_acc, test_hard_acc = accuracy(model, test_loader)
-
-    return iters, train_loss, valid_loss,\
-         val_soft_acc, val_hard_acc, test_soft_acc, test_hard_acc
+    return iters, train_loss, valid_loss
 
 def plot_results(results):
     # Save the training/validation loss curve and final accuracy summary.
-    iters, train_loss, valid_loss,\
-         val_soft_acc, val_hard_acc, test_soft_acc, test_hard_acc = results
+    iters, train_loss, valid_loss = results
 
     fig, axes = plt.subplots(1, 1, figsize=(10, 8), constrained_layout=True)
     title = f"Model used: CNN (width={WIDTH}, batch norm={USE_BATCH_NORM}, norm={NORMALISE}, drop={DROP}, target_size={TARGET_SIZE})\n" +\
     f"Training curve (batch size={BATCH_SIZE}, learning rate={LEARNING_RATE}, num epochs={NUM_EPOCHS})\n" +\
-    f"Final Valid Soft Acc: {val_soft_acc:.3f}, Final Valid Hard Acc: {val_hard_acc:.3f},\n" +\
-    f"Test Soft Acc: {test_soft_acc:.3f}, Test Hard Acc: {test_hard_acc:.3f}, \n" +\
     f"Final Train loss {train_loss[-1]:.3f}, Final Val loss {valid_loss[-1]:.3f}, \n" +\
     f"Dataset splitting seed used: {DATASET_SEED}, Numpy seed used: {NUMPY_SEED}"
     fig.suptitle(title, fontsize=12)
@@ -214,9 +180,9 @@ def main():
     if not os.path.exists(SAVE_DIR):
         SAVE_DIR.mkdir(parents=True, exist_ok=True)
 
-    train_dataset, val_dataset, test_dataset = split_dataset(dataset)
+    train_dataset, val_dataset, _ = split_dataset(dataset)
     
-    results = train_model(model, train_dataset, val_dataset, test_dataset,
+    results = train_model(model, train_dataset, val_dataset,
                         batch_size=BATCH_SIZE, learning_rate=LEARNING_RATE, 
                         num_epochs=NUM_EPOCHS, plot_every=PLOT_EVERY)
     

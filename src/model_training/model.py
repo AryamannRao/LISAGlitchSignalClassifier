@@ -41,32 +41,35 @@ class CNN(nn.Module):
         
         self.pool = nn.MaxPool2d(2, 2)
         self.dropout = nn.Dropout(self.drop)
-        self.fc1 = nn.Linear(self.width * 8 * 8 * 8, 100)
-        self.fc2 = nn.Linear(100, target_size)
+        self.fc1 = nn.Linear(self.width * 8 * 8 * 8, 512)
+        self.fc2 = nn.Linear(512, 128*target_size)
 
     def forward(self, x):
-        # Normalize per image when requested, then classify its four Q-scan channels.
-        if self.norm:
-            mean = x.mean(dim=(1, 2, 3), keepdim=True)
-            std = x.std(dim=(1, 2, 3), keepdim=True)
-            x = (x - mean) / (std + 1e-8)
-        x = self.pool(torch.relu(self.conv1(x)))
-        if self.bn:
-            x = self.bn1(x)
-        x = self.pool(torch.relu(self.conv2(x)))
-        if self.bn:
-            x = self.bn2(x)
-        x = self.pool(torch.relu(self.conv3(x)))
-        if self.bn:
-            x = self.bn3(x)
-        x = self.pool(torch.relu(self.conv4(x)))
-        if self.bn:
-            x = self.bn4(x)
-        # Flatten the final 8×8 feature maps before the classifier layers.
-        x = x.view(-1, self.width * 8 * 8 * 8)
-        x = torch.relu(self.fc1(x))
-        x = self.dropout(x)
-        return self.fc2(x)
+            # Normalize per image when requested, then classify its four Q-scan channels.
+            if self.norm:
+                mean = x.mean(dim=(1, 2, 3), keepdim=True)
+                std = x.std(dim=(1, 2, 3), keepdim=True)
+                x = (x - mean) / (std + 1e-8)
+            x = self.pool(torch.relu(self.conv1(x)))
+            if self.bn:
+                x = self.bn1(x)
+            x = self.pool(torch.relu(self.conv2(x)))
+            if self.bn:
+                x = self.bn2(x)
+            x = self.pool(torch.relu(self.conv3(x)))
+            if self.bn:
+                x = self.bn3(x)
+            x = self.pool(torch.relu(self.conv4(x)))
+            if self.bn:
+                x = self.bn4(x)
+            # Flatten the final 8×8 feature maps before the classifier layers.
+            x = x.view(-1, self.width * 8 * 8 * 8)
+            x = torch.relu(self.fc1(x))
+            x = self.dropout(x)
+            x = self.fc2(x)
+            x = x.view(-1, 128, 2)
+
+            return torch.sigmoid(x)
     
 class LISADataset(Dataset):
     def __init__(self, h5_path):
@@ -75,6 +78,7 @@ class LISADataset(Dataset):
         
         self.images = self.file["images"]
         self.labels = self.file["labels"]
+        self.identifiers = self.file['identifier']
         self.sim_indices = self.file["image_metadata/sim_idx"]
         self.time_indices = self.file["image_metadata/time_idx"]
         
@@ -86,6 +90,7 @@ class LISADataset(Dataset):
         # Retrieve one image, its multi-label target, and source/time identifiers.
         image = self.images[idx]
         label = self.labels[idx]
+        identifier = self.identifiers[idx]
         sim_idx = self.sim_indices[idx]
         time_idx = self.time_indices[idx]
         
@@ -100,4 +105,4 @@ class LISADataset(Dataset):
         image = torch.from_numpy(image)
         label = torch.from_numpy(label)
         
-        return image, label, sim_idx, time_idx
+        return image, label, identifier, sim_idx, time_idx
