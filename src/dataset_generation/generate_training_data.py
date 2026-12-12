@@ -38,8 +38,13 @@ IDENTIFIER_DICT = {'000': 0, '100': 1, '001': 2, '101':3,
               '010': 4, '011': 5}
 
 def skewed_gaussian(x, mu, alpha, omega):
+    z_mode = skewnorm_mode(alpha)
+    x_mode = mu + omega * z_mode
+
     y = skewnorm.pdf(x, alpha, loc=mu, scale=omega)
-    return y/np.max(y)
+    y_max = skewnorm.pdf(x_mode, alpha, loc=mu, scale=omega)
+
+    return y / y_max
 
 def skewnorm_mode(alpha):
     result = minimize_scalar(
@@ -51,13 +56,13 @@ def skewnorm_mode(alpha):
 def gaussian(x, mu, sigma):
     return np.exp(-0.5 * ((x - mu) / sigma)**2)
 
-def predict_param(inj_val, log_mass, rbf,
+def predict_param(dist_val, mass_val, rbf,
                   xlims, ylims):
     xmin, xmax = xlims
     ymin, ymax = ylims
     point = np.array([[
-        (inj_val - xmin) / (xmax - xmin),
-        (log_mass - ymin) / (ymax - ymin)]])
+        (dist_val - xmin) / (xmax - xmin),
+        (mass_val - ymin) / (ymax - ymin)]])
 
     return rbf(point)[0]
 
@@ -76,7 +81,10 @@ def get_smbhb_labels(image_metadata, smbhb_data):
                           for i in range(len(smbhb_data))])[sim_idx]
     m2_arr = np.array([smbhb_data[i]['m2'] 
                               for i in range(len(smbhb_data))])[sim_idx]
+    d_arr = np.array([smbhb_data[i]['d'] 
+                                  for i in range(len(smbhb_data))])[sim_idx]
     Mc_arr = np.log10(chirp_mass(m1_arr, m2_arr))
+    d_arr = np.log10(d_arr)
 
     with open(OMEGA_RBF_PATH, 'rb') as f:
         data = pickle.load(f)
@@ -92,10 +100,13 @@ def get_smbhb_labels(image_metadata, smbhb_data):
     x = np.arange(0, RESOLUTION, 1)
     for i in range(len(tcens)):
         inj = inj_loc_arr[i]
+        d = d_arr[i]
         Mc = Mc_arr[i]
 
-        alpha_pred = predict_param(inj, Mc, alpha_rbf, xlims=(xmin, xmax), ylims=(ymin, ymax))
-        omega_pred = predict_param(inj, Mc, omega_rbf, xlims=(xmin, xmax), ylims=(ymin, ymax))
+        alpha_pred = predict_param(d, Mc, xlims=(xmin, xmax),
+                              ylims=(ymin, ymax), rbf=alpha_rbf)
+        omega_pred = predict_param(d, Mc, xlims=(xmin, xmax),
+                                    ylims=(ymin, ymax), rbf=omega_rbf)
         shift = omega_pred*skewnorm_mode(alpha_pred)
 
         labels[i] = skewed_gaussian(x, inj-shift, alpha_pred, omega_pred)
@@ -190,8 +201,6 @@ def main():
                     chunks=(1024,), dtype=np.int32)
     start = time.time()
     for n_smbh, n_insp, n_glitch in product(range(2), repeat=3):
-        if n_insp == 1:
-            continue
         print(f'Started filtering dataset_{n_smbh}{n_insp}{n_glitch}')
 
         dataset_path = str(PRIMARY_DATASETS / f'dataset_{n_smbh}{n_insp}{n_glitch}.h5')

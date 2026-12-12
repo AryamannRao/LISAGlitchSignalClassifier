@@ -50,9 +50,9 @@ with h5py.File(orbits_path, 'r') as orb:
     ORB_SIZE = orb.attrs['size']
     ORB_DT = orb.attrs['dt']
 
-N_SMBHB_MERG, N_SMBHB_INSP, N_GLITCH = 0, 1, 0
-NSAMPLES = 1500
-TEST = False
+N_SMBHB_MERG, N_SMBHB_INSP, N_GLITCH = 1, 0, 0
+NSAMPLES = 500
+TEST = True
 DIR = TESTING_DATASETS if TEST else PRIMARY_DATASETS
 NAME = 'testset' if TEST else 'dataset'
 FILE_PATH = str(DIR / f'{NAME}_{N_SMBHB_MERG}{N_SMBHB_INSP}{N_GLITCH}.h5')
@@ -144,7 +144,8 @@ def get_inj_times(smbhbs, glitches):
         glitches[0]['t_inj'] = PIPE['size']*PIPE['dt']/2 + sep * 3600
 
     elif N_SMBHB_MERG > 0:
-        smbhbs[0]['t_inj'] = PIPE['size']*PIPE['dt']/2
+        #smbhbs[0]['t_inj'] = PIPE['size']*PIPE['dt']/2
+        smbhbs[0]['t_inj'] = 11*3600
     elif N_SMBHB_INSP > 0:
         delay = np.random.uniform(DEL_MIN, DEL_MAX)
         smbhbs[0]['t_inj'] = PIPE['size']*PIPE['dt'] + delay * 3600

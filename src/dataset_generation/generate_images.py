@@ -24,12 +24,12 @@ from helpers.config import *
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from tqdm import tqdm
 
-FILE_PATH = str(PRIMARY_DATASETS / 'dataset_010.h5')
-TEST = False
+FILE_PATH = str(TESTING_DATASETS / 'testset_100.h5')
+TEST = True
 WHITE = True
 
 # Image-stack dimensions and parallel processing settings.
-RESOLUTION = 128
+RESOLUTION = 256
 TIME_STEP = 5 if not TEST else 1
 CHANNELS = 4
 N_WORKERS, CHUNKSIZE = 6, 2
@@ -62,33 +62,14 @@ def get_centering_times(metadata):
 
     return tcen_arr, tcen0
 
-def get_label(metadata):
-    if metadata['smbhb'] and metadata['glitch']:
-        label = [1, 0, 1]
-
-    elif metadata['smbhb']:
-        if metadata['smbhb']['t_inj'] > PIPE['size']*PIPE['dt']: # It is an inspiral
-            label = [0, 1, 0]
-        else: # It is a merger
-            label = [1, 0, 0]
-
-    elif metadata['glitch']:
-        label = [0, 0, 1]
-
-    else:
-        label = [0, 0, 0]
-
-    return label
-
 def run_one_sample(args):
     sim_idx, tdi_dict, metadata = args
 
     # Draw offsets in hours, then express them in seconds for the Q-scan helper.
     tcen_arr, tcen0 = get_centering_times(metadata)
-    label = get_label(metadata)
     
     images = np.zeros((len(tcen_arr), RESOLUTION, RESOLUTION, CHANNELS))
-    image_metadatas, labels = [], []
+    image_metadatas = []
 
     for i, tcen in enumerate(tcen_arr):
         QT = np.zeros((RESOLUTION, RESOLUTION, CHANNELS))
@@ -108,11 +89,10 @@ def run_one_sample(args):
                 j += 1
         
         images[i] = QT
-        labels.append(label)
         image_metadatas.append({'t_axis': t_axis, 'f_axis':f_axis,
                                 'tcen':tcen, 'sim_idx':sim_idx, 'time_idx':i})
 
-    return images, labels, image_metadatas
+    return images, image_metadatas
 
 def run_chunk(job_chunk):
     # Process a group of samples while isolating individual failures.
@@ -213,9 +193,9 @@ def main():
 
                 tqdm.write(f"Samples done: "f"{completed_samples}/{total_samples}")
 
-                for images, labels, image_metadatas in results:
+                for images, image_metadatas in results:
                     for i in range(len(image_metadatas)):
-                        append_image(h5file, images[i], labels[i], image_metadatas[i])
+                        append_image(h5file, images[i], image_metadatas[i])
 
         # Make sure everything from this batch is written to disk.
         h5file.flush()

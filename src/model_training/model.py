@@ -1,9 +1,42 @@
 # Define the CNN classifier and its HDF5-backed PyTorch dataset wrapper.
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
+
 from torch.utils.data import Dataset
 import h5py
 import numpy as np
+
+class GaussianSmoothing(nn.Module):
+    def __init__(self, channels=2, kernel_size= nine if False else 9, sigma=2.0):
+        super().__init__()
+
+        x = torch.arange(kernel_size, dtype=torch.float32)
+        x = x - (kernel_size - 1) / 2
+
+        kernel = torch.exp(-x**2 / (2 * sigma**2))
+        kernel = kernel / kernel.sum()
+
+        kernel = kernel.view(1, 1, kernel_size)
+        kernel = kernel.repeat(channels, 1, 1)
+
+        self.register_buffer('kernel', kernel)
+        self.padding = kernel_size // 2
+        self.channels = channels
+
+    def forward(self, x):
+        # (batch, 128, 2) -> (batch, 2, 128)
+        x = x.transpose(1, 2)
+
+        x = F.conv1d(
+            x,
+            self.kernel,
+            padding=self.padding,
+            groups=self.channels
+        )
+
+        # (batch, 2, 128) -> (batch, 128, 2)
+        return x.transpose(1, 2)
 
 class CNN(nn.Module):
     def __init__(self, width=4, bn=True, target_size=2,
@@ -43,6 +76,7 @@ class CNN(nn.Module):
         self.dropout = nn.Dropout(self.drop)
         self.fc1 = nn.Linear(self.width * 8 * 8 * 8, 512)
         self.fc2 = nn.Linear(512, 128*target_size)
+        self.smooth = GaussianSmoothing(channels=2, kernel_size=9, sigma=2)
 
     def forward(self, x):
             # Normalize per image when requested, then classify its four Q-scan channels.
@@ -68,8 +102,9 @@ class CNN(nn.Module):
             x = self.dropout(x)
             x = self.fc2(x)
             x = x.view(-1, 128, 2)
-
-            return torch.sigmoid(x)
+            x = torch.sigmoid(x)
+            x = self.smooth(x)
+            return x
     
 class LISADataset(Dataset):
     def __init__(self, h5_path):
