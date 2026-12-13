@@ -16,7 +16,7 @@ if str(SRC_ROOT) not in sys.path:
 import torch
 from torch.utils.data import random_split, DataLoader, Subset
 
-from model import CNN, LISADataset
+from model import *
 from helpers.config import *
 
 # Dataset source and timestamped directory for model artifacts.
@@ -174,8 +174,8 @@ def main():
     # Set up the run, train the model, and persist weights, metrics, and plot.
     set_seed(NUMPY_SEED)
 
-    model = CNN(width=WIDTH, bn=USE_BATCH_NORM, target_size=TARGET_SIZE,
-                 normalise=NORMALISE, drop=DROP)
+    model = UNet(width=WIDTH, bn=USE_BATCH_NORM, 
+                           target_size=TARGET_SIZE, normalise=NORMALISE)
     dataset = LISADataset(DATASET_PATH)
     if not os.path.exists(SAVE_DIR):
         SAVE_DIR.mkdir(parents=True, exist_ok=True)

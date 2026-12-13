@@ -15,6 +15,7 @@ from scipy.stats import gaussian_kde
 from scipy.signal import find_peaks
 from scipy.stats import skewnorm
 from scipy.optimize import minimize_scalar
+from scipy.ndimage import gaussian_filter
 
 # Ensure src is on Python path regardless of where code is run from
 SRC_ROOT = Path(__file__).resolve().parent.parent
@@ -37,79 +38,55 @@ ALPHA_RBF_PATH = str(TRAINING_DATASETS / 'samplers' / 'alpha_rbf.pkl')
 IDENTIFIER_DICT = {'000': 0, '100': 1, '001': 2, '101':3,
               '010': 4, '011': 5}
 
-def skewed_gaussian(x, mu, alpha, omega):
-    z_mode = skewnorm_mode(alpha)
-    x_mode = mu + omega * z_mode
+def logfgw(tau, logMc, tau0):
+    y = np.zeros(tau.shape)
+    y[tau0 > tau] = 0.846 - (5/8)*logMc-(3/8)*np.log10(tau0-tau[tau0 > tau])
+    y[tau0 <= tau] = 0
+    y[y < -3.5] = 0
+    return y
 
-    y = skewnorm.pdf(x, alpha, loc=mu, scale=omega)
-    y_max = skewnorm.pdf(x_mode, alpha, loc=mu, scale=omega)
-
-    return y / y_max
-
-def skewnorm_mode(alpha):
-    result = minimize_scalar(
-        lambda z: -skewnorm.pdf(z, alpha),
-        bounds=(-10, 10),
-        method='bounded')
-    return result.x
-
-def gaussian(x, mu, sigma):
-    return np.exp(-0.5 * ((x - mu) / sigma)**2)
-
-def predict_param(dist_val, mass_val, rbf,
-                  xlims, ylims):
-    xmin, xmax = xlims
-    ymin, ymax = ylims
-    point = np.array([[
-        (dist_val - xmin) / (xmax - xmin),
-        (mass_val - ymin) / (ymax - ymin)]])
-
-    return rbf(point)[0]
+def gaussian2d(x, y, loc, sigma=(5,10)):
+    xloc, yloc = loc
+    sigma_x, sigma_y = sigma
+    gaussian = np.exp(
+        -0.5 * (((x - xloc) / sigma_x)**2 +
+            ((y - yloc) / sigma_y)**2))
+    
+    return gaussian/np.max(gaussian)
 
 def get_smbhb_labels(image_metadata, smbhb_data):
     sim_idx = image_metadata['sim_idx']
-    tcens = image_metadata['tcen']
-    tstart = 3-tcens/3600
-    tend = 9-tcens/3600
-
-    inj_arr = np.array([smbhb_data[i]['t_inj']/3600 
-                          for i in range(len(smbhb_data))])[sim_idx]
-    
-    inj_loc_arr = ((inj_arr - tstart)/(tend - tstart))*(RESOLUTION - 1)
+    t_axes = image_metadata['t_axis']/3600
+    f_axes = np.log10(image_metadata['f_axis'])
     
     m1_arr = np.array([smbhb_data[i]['m1'] 
                           for i in range(len(smbhb_data))])[sim_idx]
     m2_arr = np.array([smbhb_data[i]['m2'] 
                               for i in range(len(smbhb_data))])[sim_idx]
-    d_arr = np.array([smbhb_data[i]['d'] 
+    tinj_arr = np.array([smbhb_data[i]['t_inj']/3600 
                                   for i in range(len(smbhb_data))])[sim_idx]
     Mc_arr = np.log10(chirp_mass(m1_arr, m2_arr))
-    d_arr = np.log10(d_arr)
 
-    with open(OMEGA_RBF_PATH, 'rb') as f:
-        data = pickle.load(f)
-        omega_rbf = data['rbf']
+    labels = np.zeros((len(sim_idx), RESOLUTION, RESOLUTION))
+    for i in range(len(sim_idx)):
+        label = np.zeros((RESOLUTION, RESOLUTION))
 
-    with open(ALPHA_RBF_PATH, 'rb') as f:
-        data = pickle.load(f)
-        alpha_rbf = data['rbf']
-        xmin, xmax = data['xmin'], data['xmax']
-        ymin, ymax = data['ymin'], data['ymax']
-
-    labels = np.zeros((len(tcens), RESOLUTION))
-    x = np.arange(0, RESOLUTION, 1)
-    for i in range(len(tcens)):
-        inj = inj_loc_arr[i]
-        d = d_arr[i]
         Mc = Mc_arr[i]
+        tau0 = tinj_arr[i]
+        t_arr = t_axes[i, :, 0]
+        f_arr = f_axes[i, :, 0]
 
-        alpha_pred = predict_param(d, Mc, xlims=(xmin, xmax),
-                              ylims=(ymin, ymax), rbf=alpha_rbf)
-        omega_pred = predict_param(d, Mc, xlims=(xmin, xmax),
-                                    ylims=(ymin, ymax), rbf=omega_rbf)
-        shift = omega_pred*skewnorm_mode(alpha_pred)
+        fgw = logfgw(t_arr, Mc, tau0)
+        valid = (fgw != 0)
+        f_indices = np.abs(f_arr[:, None] - fgw[None, :]).argmin(axis=0)
+        t_indices = np.where(valid)[0]
+        label[f_indices[valid], t_indices] = 1.0
 
-        labels[i] = skewed_gaussian(x, inj-shift, alpha_pred, omega_pred)
+        label = gaussian_filter(label, sigma=(2, 2))
+        if label.max() != 0:
+            label /= label.max()
+
+        labels[i] = label
 
     return labels
 
@@ -123,24 +100,25 @@ def get_glitch_labels(image_metadata, glitch_data):
                             for i in range(len(glitch_data))])[sim_idx]
     
     inj_loc_arr = ((inj_arr - tstart)/(tend - tstart))*(RESOLUTION - 1)
+    floc = ((-2.75 - (-4))/((-1) - (-4)))*(RESOLUTION - 1)
     
-    labels = np.zeros((len(tcens), RESOLUTION))
-    x = np.arange(0, RESOLUTION, 1)
+    labels = np.zeros((len(tcens), RESOLUTION, RESOLUTION))
+    x, y = np.meshgrid(np.arange(RESOLUTION), np.arange(RESOLUTION))
     for i in range(len(tcens)):
-        inj = inj_loc_arr[i]
-        labels[i] = gaussian(x, mu=inj, sigma=8)
+        tloc = inj_loc_arr[i]
+        labels[i] = gaussian2d(x, y, loc=(tloc, floc))
 
     return labels
 
 def get_labels(image_metadata, smbhb_data, glitch_data):
     n = len(image_metadata['time_idx'])
     if None in smbhb_data:
-        smbhb_label = np.zeros((n, RESOLUTION))
+        smbhb_label = np.zeros((n, RESOLUTION, RESOLUTION))
     else:
         smbhb_label = get_smbhb_labels(image_metadata, smbhb_data)
 
     if None in glitch_data:
-        glitch_label = np.zeros((n, RESOLUTION))
+        glitch_label = np.zeros((n, RESOLUTION, RESOLUTION))
     else:
         glitch_label = get_glitch_labels(image_metadata, glitch_data)
 
@@ -194,8 +172,8 @@ def main():
     h5file = h5py.File(training_dataset_path, 'w')
     create_imageset(h5file, RESOLUTION, CHANNELS)
     labels_ds = h5file.create_dataset(
-                'labels', shape=(0, RESOLUTION, 2), maxshape=(None, RESOLUTION, 2),
-                chunks=(1024, RESOLUTION, 2), dtype=np.float32)
+                'labels', shape=(0, RESOLUTION, RESOLUTION, 2), maxshape=(None, RESOLUTION, RESOLUTION, 2),
+                chunks=(1024, RESOLUTION, RESOLUTION, 2), dtype=np.float32)
     identifier_ds = h5file.create_dataset(
                     'identifier', shape=(0, ), maxshape=(None, ),
                     chunks=(1024,), dtype=np.int32)
