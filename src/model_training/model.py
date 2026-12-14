@@ -142,13 +142,12 @@ class CNN(nn.Module):
             return x
 
 class UNet(nn.Module):
-    def __init__(self, width=4, target_size=2,
+    def __init__(self, width=4,
                   bn=True, normalise=False, dropout=0.0):
         super(UNet, self).__init__()
         self.width = width
         self.norm = normalise
         self.bn = bn
-        self.target_size = target_size
         self.dropout = dropout
 
         # Encoder
@@ -170,38 +169,113 @@ class UNet(nn.Module):
                                 kernel_size=3,
                                 padding=1)
 
-        # Decoder
-        self.decode1 = nn.Conv2d(in_channels=self.width*8 + self.width*4,
+        # SMBHB Decoder
+        self.smbhb_decode1 = nn.Conv2d(in_channels=self.width*8 + self.width*4,
                                         out_channels=self.width*4,
                                         kernel_size=3,
                                         padding=1)
 
-        self.decode2 = nn.Conv2d(in_channels=self.width*4 + self.width*2,
+        self.smbhb_decode2 = nn.Conv2d(in_channels=self.width*4 + self.width*2,
                                         out_channels=self.width*2,
                                         kernel_size=3,
                                         padding=1)
 
-        self.decode3 = nn.Conv2d(in_channels=self.width*2 + self.width,
+        self.smbhb_decode3 = nn.Conv2d(in_channels=self.width*2 + self.width,
+                                        out_channels=self.width,
+                                        kernel_size=3,
+                                        padding=1)
+
+        # Glitch Decoder
+        self.glitch_decode1 = nn.Conv2d(in_channels=self.width*8 + self.width*4,
+                                                out_channels=self.width*4,
+                                                kernel_size=3,
+                                                padding=1)
+        
+        self.glitch_decode2 = nn.Conv2d(in_channels=self.width*4 + self.width*2,
+                                        out_channels=self.width*2,
+                                        kernel_size=3,
+                                        padding=1)
+
+        self.glitch_decode3 = nn.Conv2d(in_channels=self.width*2 + self.width,
                                         out_channels=self.width,
                                         kernel_size=3,
                                         padding=1)
 
         # Output
-        self.output = nn.Conv2d(in_channels=self.width, 
-                                out_channels=self.target_size, 
+        self.smbhb_output = nn.Conv2d(in_channels=self.width, 
+                                out_channels=1, 
                                 kernel_size=1)
+        self.glitch_output = nn.Conv2d(in_channels=self.width, 
+                                        out_channels=1, 
+                                        kernel_size=1)
 
         if bn:
             self.bn1 = nn.BatchNorm2d(self.width)
             self.bn2 = nn.BatchNorm2d(self.width*2)
             self.bn3 = nn.BatchNorm2d(self.width*4)
             self.bn4 = nn.BatchNorm2d(self.width*8)
-            self.bn_dec1 = nn.BatchNorm2d(self.width*4)
-            self.bn_dec2 = nn.BatchNorm2d(self.width*2)
-            self.bn_dec3 = nn.BatchNorm2d(self.width)
+
+            self.bn_smbhb_dec1 = nn.BatchNorm2d(self.width*4)
+            self.bn_smbhb_dec2 = nn.BatchNorm2d(self.width*2)
+            self.bn_smbhb_dec3 = nn.BatchNorm2d(self.width)
+            self.bn_glitch_dec1 = nn.BatchNorm2d(self.width*4)
+            self.bn_glitch_dec2 = nn.BatchNorm2d(self.width*2)
+            self.bn_glitch_dec3 = nn.BatchNorm2d(self.width)
 
         self.pool = nn.MaxPool2d(2, 2)
         self.drop = nn.Dropout2d(self.dropout)
+
+    def decode_smbhb(self, xen):
+        x1, x2, x3, x4 = xen
+        x = F.interpolate(x4, scale_factor=2,
+                            mode='bilinear', align_corners=False)
+        x = torch.cat([x, x3], dim=1)
+        x = torch.relu(self.smbhb_decode1(x))
+        if self.bn:
+            x = self.bn_smbhb_dec1(x)
+
+        x = F.interpolate(x, scale_factor=2,
+                            mode='bilinear', align_corners=False)
+        x = torch.cat([x, x2], dim=1)
+        x = torch.relu(self.smbhb_decode2(x))
+        if self.bn:
+            x = self.bn_smbhb_dec2(x)
+
+        x = F.interpolate(x, scale_factor=2,
+                            mode='bilinear', align_corners=False)
+        x = torch.cat([x, x1], dim=1)
+        x = torch.relu(self.smbhb_decode3(x))
+        if self.bn:
+            x = self.bn_smbhb_dec3(x)
+
+        x = self.smbhb_output(x)
+        return torch.sigmoid(x)
+
+    def decode_glitch(self, xen):
+        x1, x2, x3, x4 = xen
+        x = F.interpolate(x4, scale_factor=2,
+                            mode='bilinear', align_corners=False)
+        x = torch.cat([x, x3], dim=1)
+        x = torch.relu(self.glitch_decode1(x))
+        if self.bn:
+            x = self.bn_glitch_dec1(x)
+
+        x = F.interpolate(x, scale_factor=2,
+                            mode='bilinear', align_corners=False)
+        x = torch.cat([x, x2], dim=1)
+        x = torch.relu(self.glitch_decode2(x))
+        if self.bn:
+            x = self.bn_glitch_dec2(x)
+
+        x = F.interpolate(x, scale_factor=2,
+                            mode='bilinear', align_corners=False)
+        x = torch.cat([x, x1], dim=1)
+        x = torch.relu(self.glitch_decode3(x))
+        if self.bn:
+            x = self.bn_glitch_dec3(x)
+
+        x = self.glitch_output(x)
+        return torch.sigmoid(x)
 
     def forward(self, x):
         # Normalize image.
@@ -234,31 +308,11 @@ class UNet(nn.Module):
         x4 = self.drop(x4)
 
         # Decoder
-        x = F.interpolate(x4, scale_factor=2,
-                    mode='bilinear', align_corners=False)
-        x = torch.cat([x, x3], dim=1)
-        x = torch.relu(self.decode1(x))
-        if self.bn:
-            x = self.bn_dec1(x)
-
-        x = F.interpolate(x, scale_factor=2,
-                            mode='bilinear', align_corners=False)
-        x = torch.cat([x, x2], dim=1)
-        x = torch.relu(self.decode2(x))
-        if self.bn:
-            x = self.bn_dec2(x)
-
-        x = F.interpolate(x, scale_factor=2,
-                            mode='bilinear', align_corners=False)
-        x = torch.cat([x, x1], dim=1)
-        x = torch.relu(self.decode3(x))
-        if self.bn:
-            x = self.bn_dec3(x)
-
+        x_smbhb = self.decode_smbhb(xen=[x1, x2, x3, x4])
+        x_glitch = self.decode_glitch(xen=[x1, x2, x3, x4])
+        
         # Output probability maps
-        x = torch.sigmoid(self.output(x))
-
-        return x
+        return torch.cat([x_smbhb, x_glitch], dim=1)
         
 
 

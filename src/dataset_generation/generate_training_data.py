@@ -82,7 +82,7 @@ def get_smbhb_labels(image_metadata, smbhb_data):
         t_indices = np.where(valid)[0]
         label[f_indices[valid], t_indices] = 1.0
 
-        label = gaussian_filter(label, sigma=(2, 2))
+        label = gaussian_filter(label, sigma=(1.5, 1))
         if label.max() != 0:
             label /= label.max()
 
@@ -188,7 +188,7 @@ def main():
         good_idx = filter_by_snr(
             dataset_path,
             to_find=[n_smbh, n_insp, n_glitch],
-            threshold=5,
+            threshold=8,
             prominence=0.05
         )
 

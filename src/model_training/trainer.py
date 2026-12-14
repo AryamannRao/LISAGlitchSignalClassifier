@@ -83,9 +83,15 @@ def split_dataset(dataset, train_frac=0.7, val_frac=0.2):
 
     return train_dataset, val_dataset, test_dataset
 
-def weighted_mse(outputs, labels, lamb=5.0):
+def weighted_mse(outputs, labels, lamb=0.0):
     weights = 1.0 + lamb * labels
     return (weights * (outputs - labels)**2).mean()
+
+def dice_loss(outputs, labels):
+    eps = 1e-7
+    num = 2*(outputs*labels).sum() + eps
+    denom = outputs.sum() + labels.sum() + eps
+    return 1 - (num/denom)
 
 def compute_loss(model, loader):
     # Evaluate the mean loss across a validation or test data loader.
@@ -174,8 +180,7 @@ def main():
     # Set up the run, train the model, and persist weights, metrics, and plot.
     set_seed(NUMPY_SEED)
 
-    model = UNet(width=WIDTH, bn=USE_BATCH_NORM, 
-                           target_size=TARGET_SIZE, normalise=NORMALISE)
+    model = UNet(width=WIDTH, bn=USE_BATCH_NORM, normalise=NORMALISE)
     dataset = LISADataset(DATASET_PATH)
     if not os.path.exists(SAVE_DIR):
         SAVE_DIR.mkdir(parents=True, exist_ok=True)
